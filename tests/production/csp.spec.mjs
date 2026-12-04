@@ -1,5 +1,18 @@
 import { test, expect } from '@playwright/test'
 
+test('the CSP report endpoint accepts legacy and Reporting API formats', async ({ request }) => {
+	const oldReport = await request.post('/api/csp-report', {
+		headers: { 'content-type': 'application/csp-report' },
+		data: { 'csp-report': { 'document-uri': 'https://blog.example/write', 'violated-directive': 'script-src' } }
+	})
+	const reportingApi = await request.post('/api/csp-report', {
+		headers: { 'content-type': 'application/reports+json' },
+		data: [{ type: 'csp-violation', body: { documentURL: 'https://blog.example/write', effectiveDirective: 'script-src' } }]
+	})
+	expect(oldReport.status()).toBe(204)
+	expect(reportingApi.status()).toBe(204)
+})
+
 for (const route of ['/admin/review', '/write']) {
 	test(`${route}: production CSP, login error toast and mobile layout`, async ({ page }, testInfo) => {
 		const violations = [],

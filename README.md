@@ -74,10 +74,10 @@ pnpm migrate:content -- --apply
 ## 本地开发与检查
 
 ```powershell
-pnpm install
-pnpm db:migrate
-pnpm migrate:legacy:local
-pnpm dev
+pixi run --locked install
+pixi run pnpm db:migrate
+pixi run pnpm migrate:legacy:local
+pixi run --locked dev
 ```
 
 本地地址：<http://localhost:2025>。`migrate:legacy:local` 只允许连接 loopback PostgreSQL，把旧文章增量写入本地数据库，并继续使用 `public/blogs` 图片；它不会连接 Neon 或写 Vercel Blob。重复运行时不会覆盖已修改的同 slug 文章。
@@ -85,10 +85,7 @@ pnpm dev
 提交前执行：
 
 ```powershell
-pnpm test
-pnpm typecheck
-pnpm build
-pnpm audit --prod --registry https://registry.npmjs.org
+pixi run --locked check
 ```
 
 ## 内容管理

@@ -16,15 +16,15 @@
 ## 2. 一条命令
 
 ```powershell
-pnpm deploy:production
+pixi run --locked pnpm deploy:production
 ```
 
 它依次做四件事：
 
 1. **发布前提检查**：工作区干净、当前分支是 `main`、`vercel.json` 里 `git.deploymentEnabled.main` 仍然是 `false`（保持 Vercel 的 Git 集成自动部署关闭）。
-2. **本地质量门禁**：跑 `pnpm check`（`test` → `typecheck` → `format:check` → `db:check` → `build`），任何一步失败就拒绝发布。
+2. **本地质量门禁**运行 `pnpm check`，依次执行生产与开发依赖审计、单元测试、类型检查、格式检查、迁移校验和构建。任何一步失败都会中止发布。
 3. **导出提交快照**：用 `git archive` 把该提交导出到临时目录。`.env`、`node_modules`、未提交的改动和本地资料都不会进发布包。
-4. **Vercel 生产部署**：在快照目录里执行 `vercel deploy --prod --yes`，并写入 `releaseCommit=<sha>` 元数据，方便事后对上是哪个提交。
+4. **Vercel 生产部署**使用脚本固定版本的 Vercel CLI 上传快照，并记录 `releaseCommit=<sha>`。云端通过 `packageManager` 声明的 pnpm 版本安装依赖。
 
 部署完成会打印 Production 地址和别名（`https://zhanmingblog.cc.cd`）。用 `/api/admin/diagnostics` 可以看到线上实际运行的 `releaseCommit`。
 
@@ -44,9 +44,8 @@ pnpm deploy:production
 - 默认门禁不含两个较重的检查。要更接近原来 CI 的覆盖，先手动跑：
 
   ```powershell
-  pnpm test:browser
-  pnpm build
-  pnpm test:production
+  pixi run pnpm test:browser
+  pixi run pnpm test:production
   ```
 
 - 唯一强制的源码备份仍然是 `git push`。长期不推送 = 线上跑着远端没有的代码，机器一坏就找不回来。
@@ -77,20 +76,14 @@ curl.exe -s -o NUL -w '%{http_code}' --noproxy '*' https://zhanmingblog.cc.cd/
 知道自己在做什么时才用：
 
 ```powershell
-pnpm deploy:production --skip-check
+pixi run --locked pnpm deploy:production --skip-check
 ```
 
 适用场景只有「只改了文档或不影响运行的资源，不想再等一遍构建」。它不会跳过前提检查（干净工作区、`main`、自动部署关闭）。
 
-## 6. 应急：直接调 Vercel CLI
+## 6. 排查发布失败
 
-包装脚本本身坏了、或者要发一个当前工作目录的状态时：
-
-```powershell
-vercel deploy --prod --yes
-```
-
-两者差别要知道：包装脚本只上传 `git archive` 出来的提交内容；直接 CLI 上传的是当前工作目录（受 `.gitignore`/`.vercelignore` 约束），**可能带上未提交的改动，也不会写入 `releaseCommit`**。用它发完之后，线上跑的到底是哪个提交就只能靠猜。
+先运行 `pixi run pnpm release:check` 核对工作区和 Vercel 配置，再按脚本报错检查本地门禁、CLI 到 Vercel 的连接或云端构建日志。修复后重新通过发布脚本上传已提交的快照。
 
 ## 7. 回滚
 

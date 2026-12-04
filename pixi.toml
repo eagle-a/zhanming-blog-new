@@ -1,0 +1,13 @@
+[workspace]
+name = "zhanming-blog"
+channels = ["conda-forge"]
+platforms = ["win-64", "linux-64"]
+
+[dependencies]
+nodejs = "==26.13.1"
+pnpm = "==12.26.0"
+
+[tasks]
+install = "pnpm install --frozen-lockfile"
+dev = "pnpm dev"
+check = "pnpm check"

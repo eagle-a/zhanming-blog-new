@@ -20,4 +20,4 @@ process.env.BLOB_READ_WRITE_TOKEN = ''
 
 if (!localPostgresAvailable) console.warn('[local] PostgreSQL 127.0.0.1:54329 is unavailable; using read-only Git content fallback.')
 
-await import('next/dist/bin/next')
+await import('./run-next.mjs')

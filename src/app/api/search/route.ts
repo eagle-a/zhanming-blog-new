@@ -1,6 +1,7 @@
 import { searchPosts } from '@/lib/posts-repository'
 import { routeErrorResponse } from '@/lib/route-errors'
 import { allowDevelopmentLegacyFallback } from '@/lib/legacy-blog-reader'
+import { createPublicRequestLimit } from '@/lib/public-request-limit'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -8,6 +9,7 @@ export const dynamic = 'force-dynamic'
 const MAX_QUERY_LENGTH = 200
 const DEFAULT_LIMIT = 20
 const MAX_LIMIT = 50
+const limitSearchRequests = createPublicRequestLimit({ perClient: 120, perProcess: 600 })
 
 export async function GET(request: Request): Promise<Response> {
 	try {
@@ -15,6 +17,8 @@ export async function GET(request: Request): Promise<Response> {
 		const rawQuery = url.searchParams.get('q') || ''
 		const query = rawQuery.trim().slice(0, MAX_QUERY_LENGTH)
 		if (!query) return Response.json({ results: [] })
+		const limited = limitSearchRequests(request)
+		if (limited) return limited
 
 		const rawLimit = Number.parseInt(url.searchParams.get('limit') || '', 10)
 		const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, MAX_LIMIT) : DEFAULT_LIMIT
