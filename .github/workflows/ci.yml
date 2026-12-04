@@ -21,7 +21,7 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
       - run: npm install --global "$(node -p 'require("./package.json").packageManager')"
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install:locked
       - run: pnpm check
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:browser

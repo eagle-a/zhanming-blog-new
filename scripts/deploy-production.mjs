@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { checkReleaseState } from './check-release-state.mjs'
 import { createReleaseSnapshot } from './release-snapshot.mjs'
+import { assertToolchain } from './toolchain.mjs'
 
 // 发布链路上没有 GitHub：质量门禁在本地跑，Vercel CLI 负责部署。
 // 只有明确知道自己在做什么时才用 --skip-check，它会跳过测试和构建。
@@ -9,13 +10,14 @@ const vercelCli = 'vercel@68.6.0'
 
 let snapshot
 try {
+	assertToolchain()
 	const release = await checkReleaseState()
 	for (const warning of release.warnings) console.warn(`警告: ${warning}`)
 
 	if (skipLocalCheck) {
 		console.warn('警告: --skip-check 跳过了本地校验，这次发布的是未经测试的代码。')
 	} else {
-		console.log('本地校验: pnpm check（test / typecheck / format / db / build）')
+		console.log('运行 pnpm check，验证工具链、依赖、测试、类型、格式、迁移和构建。')
 		const check = spawnSync('pnpm', ['check'], {
 			stdio: 'inherit',
 			shell: process.platform === 'win32',

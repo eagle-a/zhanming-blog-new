@@ -1,10 +1,8 @@
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { assertToolchain } from './toolchain.mjs'
 
-const { packageManager } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-if (!/^pnpm@\d+\.\d+\.\d+$/.test(packageManager) || !process.env.npm_execpath) {
-	throw new Error('Run npm run install:vercel with an exact pnpm packageManager version.')
-}
+const { packageManager } = assertToolchain({ cloud: true })
+if (!process.env.npm_execpath) throw new Error('Run npm run install:vercel to install the Vercel build dependencies.')
 
 const install = spawnSync(
 	process.execPath,

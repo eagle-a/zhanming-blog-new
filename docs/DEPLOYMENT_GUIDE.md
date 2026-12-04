@@ -16,39 +16,29 @@
 ## 2. 一条命令
 
 ```powershell
-pixi run --locked pnpm deploy:production
+pixi run --locked release
 ```
 
 它依次做四件事：
 
 1. **发布前提检查**：工作区干净、当前分支是 `main`、`vercel.json` 里 `git.deploymentEnabled.main` 仍然是 `false`（保持 Vercel 的 Git 集成自动部署关闭）。
-2. **本地质量门禁**运行 `pnpm check`，依次执行生产与开发依赖审计、单元测试、类型检查、格式检查、迁移校验和构建。任何一步失败都会中止发布。
+2. **本地质量门禁**运行 `pnpm check`，验证工具版本与锁文件，执行依赖审计、单元测试、类型检查、格式检查、迁移校验和构建。任何一步失败都会中止发布。
 3. **导出提交快照**：用 `git archive` 把该提交导出到临时目录。`.env`、`node_modules`、未提交的改动和本地资料都不会进发布包。
 4. **Vercel 生产部署**使用脚本固定版本的 Vercel CLI 上传快照，并记录 `releaseCommit=<sha>`。云端通过 `packageManager` 声明的 pnpm 版本安装依赖。
 
 部署完成会打印 Production 地址和别名（`https://zhanmingblog.cc.cd`）。用 `/api/admin/diagnostics` 可以看到线上实际运行的 `releaseCommit`。
 
-## 3. 门禁变了什么
+## 3. CI 与发布门禁
 
-以前 `pnpm deploy:production` 要求「本地 HEAD 等于远端 `main`，且该 SHA 的 GitHub Actions 必须绿」。结果 GitHub 或代理一不稳定，发布就卡住。
+推送到 `main` 会备份源码并触发 CI。CI 和本地发布共用 `pnpm check`，CI 还在干净环境中运行浏览器回归。发布脚本依据本地门禁决定能否上传，远端状态无法核对时会提示。
 
-现在：
+如果改动涉及页面、框架或浏览器版本，在提交前运行浏览器回归。
 
-- **GitHub 不在部署链路上**。质量门禁是本地 `pnpm check`，不再调用 GitHub API。
-- **推送不再是发布前提**。没推送时脚本只给警告：「这次部署的源码只存在于本机」。
-- `.github/workflows/ci.yml` 仍然会在推送时跑，但它是**事后信号，不阻断发布**。
-
-代价要说清楚，别自欺：
-
-- 本地校验跑在你的机器和你的环境上，独立性不如干净容器里的 CI。**同一个提交在你的机器上过、在别人机器上不过，是可能的。**
-- 默认门禁不含两个较重的检查。要更接近原来 CI 的覆盖，先手动跑：
-
-  ```powershell
-  pixi run pnpm test:browser
-  pixi run pnpm test:production
-  ```
-
-- 唯一强制的源码备份仍然是 `git push`。长期不推送 = 线上跑着远端没有的代码，机器一坏就找不回来。
+```powershell
+pixi run --locked check
+pixi run --locked pnpm test:browser
+pixi run --locked pnpm test:production
+```
 
 ## 4. 发布前手检
 
@@ -83,7 +73,7 @@ pixi run --locked pnpm deploy:production --skip-check
 
 ## 6. 排查发布失败
 
-先运行 `pixi run pnpm release:check` 核对工作区和 Vercel 配置，再按脚本报错检查本地门禁、CLI 到 Vercel 的连接或云端构建日志。修复后重新通过发布脚本上传已提交的快照。
+先运行 `pixi run --locked pnpm release:check` 核对工具链、工作区和 Vercel 配置。版本不一致时按[版本维护步骤](TOOLCHAIN_HARDENING.md#版本维护)修复。遇到发布失败时，按脚本报错检查本地门禁、CLI 到 Vercel 的连接或云端构建日志，再通过发布脚本上传已提交的快照。
 
 ## 7. 回滚
 
@@ -116,11 +106,10 @@ NEXT_PUBLIC_SITE_URL=https://zhanmingblog.cc.cd
 
 ## 9. 相关命令
 
-| 命令                                         | 作用                                                         |
-| -------------------------------------------- | ------------------------------------------------------------ |
-| `pnpm release:check`                         | 只跑发布前提检查，不部署                                     |
-| `pnpm deploy:production`                     | 前提检查 + 本地校验 + Vercel 生产部署                        |
-| `pnpm deploy:production --skip-check`        | 跳过本地校验（前提检查仍执行）                               |
-| `pnpm check`                                 | `test` + `typecheck` + `format:check` + `db:check` + `build` |
-| `pnpm test:browser` / `pnpm test:production` | 更重的浏览器与生产模式回归                                   |
-| `vercel ls` / `vercel inspect <url>`         | 查部署列表和构建日志                                         |
+| 命令                                                                             | 作用                           |
+| -------------------------------------------------------------------------------- | ------------------------------ |
+| `pixi run --locked pnpm release:check`                                           | 核对工具链、工作区和发布配置   |
+| `pixi run --locked release`                                                      | 验证并上传生产发布快照         |
+| `pixi run --locked check`                                                        | 运行本地质量检查并生成构建产物 |
+| `pixi run --locked pnpm test:browser` / `pixi run --locked pnpm test:production` | 运行浏览器与生产模式回归       |
+| `vercel ls` / `vercel inspect <url>`                                             | 查部署列表和构建日志           |

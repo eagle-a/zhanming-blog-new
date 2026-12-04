@@ -73,20 +73,22 @@ pnpm migrate:content -- --apply
 
 ## 本地开发与检查
 
+安装依赖后，用 Pixi 启动开发服务或运行检查。
+
 ```powershell
 pixi run --locked install
-pixi run pnpm db:migrate
-pixi run pnpm migrate:legacy:local
 pixi run --locked dev
-```
-
-本地地址：<http://localhost:2025>。`migrate:legacy:local` 只允许连接 loopback PostgreSQL，把旧文章增量写入本地数据库，并继续使用 `public/blogs` 图片；它不会连接 Neon 或写 Vercel Blob。重复运行时不会覆盖已修改的同 slug 文章。
-
-提交前执行：
-
-```powershell
 pixi run --locked check
 ```
+
+本地地址为 <http://localhost:2025>。需要编辑内容时，先启动本地 PostgreSQL，再执行迁移和旧文章导入。导入只允许连接 loopback PostgreSQL，重复运行会保留已修改的同名文章。
+
+```powershell
+pixi run pnpm db:migrate
+pixi run pnpm migrate:legacy:local
+```
+
+升级 Node、pnpm 或应用依赖时，参照[版本维护步骤](docs/TOOLCHAIN_HARDENING.md#版本维护)。
 
 ## 内容管理
 
@@ -138,9 +140,9 @@ pnpm media:maintain -- --action=plan
 
 只支持 Vercel。`vercel.json` 禁止 `main` 的 Git 自动部署，其他分支仍可生成 Preview；日常文章和站点内容更新不需要推送代码。
 
-生产发布使用 `pnpm deploy:production`，部署者和门禁都在本机：先检查工作区干净、在 `main`、Git 集成自动部署仍关闭，再跑 `pnpm check`（`test` / `typecheck` / `format:check` / `db:check` / `build`），然后用 `git archive` 导出该提交的快照交给 Vercel CLI 发布，并写入 `releaseCommit` 元数据。被忽略的 `.env`、未提交修改和本地资料不会进发布包。
+在干净的 `main` 上运行 `pixi run --locked release`。发布脚本完成本地质量检查后，将该提交的快照交给 Vercel CLI，并记录 `releaseCommit`。
 
-**发布链路上没有 GitHub**：推送只作源码备份，未推送时脚本只给警告，GitHub Actions 是事后信号而非发布前提。想跳过本地校验必须显式写 `pnpm deploy:production --skip-check`。完整说明见 [用 Vercel 部署](docs/DEPLOYMENT_GUIDE.md)。
+推送到 GitHub 会备份源码并触发 CI。Vercel 生产发布的入口和故障排查见[发布手册](docs/DEPLOYMENT_GUIDE.md)。
 
 注意：拥有 Vercel 发布权限的人仍可通过 Dashboard、直接 CLI 或修改配置绕过这套流程；它不是平台权限隔离。日常生产发布不要绕开包装脚本，紧急回滚由项目所有者在平台执行并记录部署 ID。
 

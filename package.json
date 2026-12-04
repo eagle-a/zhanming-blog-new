@@ -33,11 +33,13 @@
 		"assets:audit": "node --no-warnings --experimental-strip-types scripts/audit-public-assets.ts",
 		"assets:optimize-pictures": "node --no-warnings --experimental-strip-types scripts/optimize-picture-assets.ts",
 		"assets:optimize-music": "node --no-warnings --experimental-strip-types scripts/optimize-music-assets.ts",
-		"release:check": "node scripts/check-release-state.mjs",
+		"release:check": "pnpm toolchain:check && node scripts/check-release-state.mjs",
 		"deploy:production": "node scripts/deploy-production.mjs",
+		"toolchain:check": "node scripts/check-toolchain.mjs",
+		"install:locked": "pnpm toolchain:check && pnpm install --frozen-lockfile",
 		"install:vercel": "node scripts/install-vercel-deps.mjs",
 		"audit:dependencies": "pnpm audit --registry=https://registry.npmjs.org",
-		"check": "pnpm audit:dependencies && pnpm test && pnpm typecheck && pnpm format:check && pnpm db:check && pnpm build",
+		"check": "pnpm toolchain:check && pnpm install --lockfile-only --frozen-lockfile && pnpm audit:dependencies && pnpm test && pnpm typecheck && pnpm format:check && pnpm db:check && pnpm build",
 		"build": "node scripts/run-next.mjs build"
 	},
 	"dependencies": {
