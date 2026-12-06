@@ -46,31 +46,27 @@ async function fileToWebp(file: File, quality: number, maxWidth?: number) {
 	const bitmap = await createImageBitmap(file)
 	const canvas = document.createElement('canvas')
 
-	let width = bitmap.width
-	let height = bitmap.height
-
-	if (maxWidth && width > maxWidth) {
-		const ratio = maxWidth / width
-		width = maxWidth
-		height = Math.round(height * ratio)
+	try {
+		const ratio = maxWidth ? Math.min(1, maxWidth / bitmap.width) : 1
+		canvas.width = Math.max(1, Math.round(bitmap.width * ratio))
+		canvas.height = Math.max(1, Math.round(bitmap.height * ratio))
+		const ctx = canvas.getContext('2d')
+		if (!ctx) throw new Error('无法初始化画布')
+		ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+	} finally {
+		bitmap.close()
 	}
 
-	canvas.width = width
-	canvas.height = height
-	const ctx = canvas.getContext('2d')
-	if (!ctx) throw new Error('无法初始化画布')
-	ctx.drawImage(bitmap, 0, 0, width, height)
-	const blob = await new Promise<Blob>((resolve, reject) => {
+	return new Promise<Blob>((resolve, reject) => {
 		canvas.toBlob(
 			result => {
-				if (result) resolve(result)
+				if (result?.type === 'image/webp') resolve(result)
 				else reject(new Error('无法生成 WEBP 文件'))
 			},
 			'image/webp',
 			quality
 		)
 	})
-	return blob
 }
 
 export default function Page() {
@@ -79,52 +75,49 @@ export default function Page() {
 	const [limitMaxWidth, setLimitMaxWidth] = useState(false)
 	const [maxWidth, setMaxWidth] = useState(1200)
 	const [batchConverting, setBatchConverting] = useState(false)
-	const [compareIndex, setCompareIndex] = useState<number | null>(null)
+	const [comparePreview, setComparePreview] = useState<string | null>(null)
 	const [isDragging, setIsDragging] = useState(false)
+	const [importFailures, setImportFailures] = useState<string[]>([])
+	const [conversionError, setConversionError] = useState('')
 	const hasImages = images.length > 0
-	const hasConvertible = images.length > 0
 	const hasConverted = images.some(item => !!item.converted)
+	const comparison = images.find(item => item.preview === comparePreview)
 	const imagesRef = useRef<SelectedImage[]>([])
+	const mounted = useRef(false)
 	const dragCounterRef = useRef(0)
 
-	useEffect(() => {
-		imagesRef.current = images
-	}, [images])
-
-	const handleFiles = useCallback(async (fileList: FileList | null) => {
-		if (!fileList?.length) return
-		const files = Array.from(fileList).filter(file => file.type.startsWith('image/'))
-		if (!files.length) return
-
-		const nextItems = await Promise.all(
-			files.map(async file => {
-				const preview = URL.createObjectURL(file)
-				const bitmap = await createImageBitmap(file)
-				return {
-					file,
-					preview,
-					width: bitmap.width,
-					height: bitmap.height
-				}
-			})
-		)
-
-		setImages(prev => {
-			const deduped = [...prev]
-			nextItems.forEach(item => {
-				const exists = deduped.some(existing => {
-					return existing.file.name === item.file.name && existing.file.size === item.file.size && existing.file.lastModified === item.file.lastModified
-				})
-
-				if (!exists) {
-					deduped.push(item)
-				} else {
-					URL.revokeObjectURL(item.preview)
-				}
-			})
-			return deduped
-		})
+	const updateImages = useCallback((next: SelectedImage[]) => {
+		imagesRef.current = next
+		setImages(next)
 	}, [])
+
+	const handleFiles = useCallback(
+		async (fileList: FileList | null) => {
+			if (!fileList?.length) return
+			const decoded: Omit<SelectedImage, 'preview'>[] = []
+			const failures: string[] = []
+			for (const file of Array.from(fileList)) {
+				try {
+					const bitmap = await createImageBitmap(file)
+					decoded.push({ file, width: bitmap.width, height: bitmap.height })
+					bitmap.close()
+				} catch {
+					failures.push(file.name)
+				}
+				if (!mounted.current) return
+			}
+
+			const next = [...imagesRef.current]
+			for (const item of decoded) {
+				const { name, size, lastModified } = item.file
+				const exists = next.some(({ file }) => file.name === name && file.size === size && file.lastModified === lastModified)
+				if (!exists) next.push({ ...item, preview: URL.createObjectURL(item.file) })
+			}
+			updateImages(next)
+			setImportFailures(failures)
+		},
+		[updateImages]
+	)
 
 	const handleDragEnter = useCallback((event: DragEvent<HTMLLabelElement>) => {
 		event.preventDefault()
@@ -164,135 +157,79 @@ export default function Page() {
 		return `${(bytes / 1024 / 1024).toFixed(2)} MB`
 	}, [images])
 
-	const handleConvertImage = useCallback(
-		async (index: number) => {
-			const target = images[index]
-			if (!target || target.converting) return
-			setImages(prev => prev.map((item, idx) => (idx === index ? { ...item, converting: true } : item)))
+	const convertImage = useCallback(
+		async (preview: string) => {
+			const target = imagesRef.current.find(item => item.preview === preview)
+			if (!target || target.converting) return true
+			updateImages(imagesRef.current.map(item => (item === target ? { ...item, converting: true } : item)))
 			try {
 				const blob = await fileToWebp(target.file, quality, limitMaxWidth ? maxWidth : undefined)
-				const url = URL.createObjectURL(blob)
-				setImages(prev =>
-					prev.map((item, idx) => {
-						if (idx !== index) return item
-						if (item.converted?.url) {
-							URL.revokeObjectURL(item.converted.url)
-						}
-						return {
-							...item,
-							converting: false,
-							converted: {
-								url,
-								size: blob.size
-							}
-						}
-					})
-				)
-			} catch (error) {
-				console.error(error)
-				alert('转换过程中出现问题，请稍后再试')
-				setImages(prev => prev.map((item, idx) => (idx === index ? { ...item, converting: false } : item)))
+				const current = imagesRef.current.find(item => item.preview === preview)
+				if (!current) return true
+				const converted = { url: URL.createObjectURL(blob), size: blob.size }
+				if (current.converted) URL.revokeObjectURL(current.converted.url)
+				updateImages(imagesRef.current.map(item => (item === current ? { ...item, converting: false, converted } : item)))
+				return true
+			} catch {
+				if (!imagesRef.current.some(item => item.preview === preview)) return true
+				updateImages(imagesRef.current.map(item => (item.preview === preview ? { ...item, converting: false } : item)))
+				return false
 			}
 		},
-		[images, quality, limitMaxWidth, maxWidth]
+		[quality, limitMaxWidth, maxWidth, updateImages]
 	)
 
-	const handleDownloadImage = useCallback(
-		(index: number) => {
-			const target = images[index]
-			if (!target?.converted) return
-			const link = document.createElement('a')
-			const baseName = target.file.name.replace(/\.[^.]+$/, '')
-			link.href = target.converted.url
-			link.download = `${baseName}.webp`
-			document.body.appendChild(link)
-			link.click()
-			link.remove()
-		},
-		[images]
-	)
+	async function handleConvertImage({ preview, file }: SelectedImage) {
+		setConversionError('')
+		if (!(await convertImage(preview))) setConversionError(`无法转换 ${file.name}，请重试。`)
+	}
 
-	const handleConvertAll = useCallback(async () => {
-		if (!hasImages || batchConverting) return
+	async function handleConvertAll() {
+		if (batchConverting) return
+		const batch = imagesRef.current
 		setBatchConverting(true)
+		setConversionError('')
 		try {
-			for (let i = 0; i < imagesRef.current.length; i += 1) {
-				const current = imagesRef.current[i]
-				if (!current) continue
-				setImages(prev => prev.map((item, idx) => (idx === i ? { ...item, converting: true } : item)))
-				const blob = await fileToWebp(current.file, quality, limitMaxWidth ? maxWidth : undefined)
-				const url = URL.createObjectURL(blob)
-				setImages(prev =>
-					prev.map((item, idx) => {
-						if (idx !== i) return item
-						if (item.converted?.url) {
-							URL.revokeObjectURL(item.converted.url)
-						}
-						return {
-							...item,
-							converting: false,
-							converted: {
-								url,
-								size: blob.size
-							}
-						}
-					})
-				)
+			const failures: string[] = []
+			for (const { preview, file } of batch) {
+				if (!(await convertImage(preview))) failures.push(file.name)
 			}
-		} catch (error) {
-			console.error(error)
-			alert('批量转换过程中出现问题，请稍后再试')
+			if (mounted.current && failures.length) setConversionError(`无法转换：${failures.join('、')}`)
 		} finally {
-			setBatchConverting(false)
+			if (mounted.current) setBatchConverting(false)
 		}
-	}, [batchConverting, hasImages, quality, limitMaxWidth, maxWidth])
+	}
 
-	const handleDownloadAll = useCallback(() => {
-		if (!hasConverted) return
-		images.forEach(item => {
-			if (!item.converted) return
-			const link = document.createElement('a')
-			const baseName = item.file.name.replace(/\.[^.]+$/, '')
-			link.href = item.converted.url
-			link.download = `${baseName}.webp`
-			document.body.appendChild(link)
-			link.click()
-			link.remove()
-		})
-	}, [images, hasConverted])
+	function handleDownloadImage({ file, converted }: SelectedImage) {
+		if (!converted) return
+		const link = document.createElement('a')
+		link.href = converted.url
+		link.download = `${file.name.replace(/\.[^.]+$/, '')}.webp`
+		document.body.appendChild(link)
+		link.click()
+		link.remove()
+	}
 
-	const handleRemoveImage = useCallback((index: number) => {
-		setImages(prev => {
-			const next = [...prev]
-			const removed = next.splice(index, 1)[0]
-			if (removed) {
-				URL.revokeObjectURL(removed.preview)
-				if (removed.converted?.url) {
-					URL.revokeObjectURL(removed.converted.url)
-				}
-			}
-			return next
-		})
-	}, [])
-
-	const handleCompareImage = useCallback((index: number) => {
-		setCompareIndex(index)
-	}, [])
-
-	const handleCloseCompare = useCallback(() => {
-		setCompareIndex(null)
-	}, [])
+	function handleRemoveImage({ preview, converted }: SelectedImage) {
+		updateImages(imagesRef.current.filter(item => item.preview !== preview))
+		URL.revokeObjectURL(preview)
+		if (converted) URL.revokeObjectURL(converted.url)
+		if (comparePreview === preview) setComparePreview(null)
+	}
 
 	useEffect(() => {
+		mounted.current = true
 		return () => {
-			imagesRef.current.forEach(item => {
-				URL.revokeObjectURL(item.preview)
-				if (item.converted?.url) {
-					URL.revokeObjectURL(item.converted.url)
-				}
-			})
+			mounted.current = false
+			for (const { preview, converted } of imagesRef.current) {
+				URL.revokeObjectURL(preview)
+				if (converted) URL.revokeObjectURL(converted.url)
+			}
+			imagesRef.current = []
 		}
 	}, [])
+
+	const closeComparison = () => setComparePreview(null)
 
 	return (
 		<div className='relative px-6 pt-32 pb-12 text-sm max-sm:pt-28'>
@@ -318,15 +255,35 @@ export default function Page() {
 					className={`group hover:border-brand/20 card relative flex cursor-pointer flex-col items-center justify-center gap-3 text-center transition-colors hover:bg-white/80 ${
 						isDragging ? 'border-brand bg-white' : ''
 					}`}>
-					<input type='file' accept='image/*' multiple className='hidden' onChange={event => handleFiles(event.target.files)} />
+					<input
+						type='file'
+						accept='image/*'
+						multiple
+						className='hidden'
+						onChange={event => {
+							void handleFiles(event.currentTarget.files)
+							event.currentTarget.value = ''
+						}}
+					/>
 					<div className='bg-brand/10 text-brand/60 group-hover:bg-brand/10 flex h-20 w-20 items-center justify-center rounded-full text-3xl transition'>
 						📷
 					</div>
 					<div>
 						<p className='text-base font-medium'>点击或拖拽图片</p>
-						<p className='text-secondary text-xs'>支持 PNG、JPG、JPEG、HEIC 等常见格式</p>
+						<p className='text-secondary text-xs'>支持 PNG、JPG 等格式。HEIC 支持取决于浏览器。</p>
 					</div>
 				</motion.label>
+
+				{importFailures.length > 0 && (
+					<p role='alert' className='break-words text-rose-700'>
+						无法读取：{importFailures.join('、')}
+					</p>
+				)}
+				{conversionError && (
+					<p role='alert' className='break-words text-rose-700'>
+						{conversionError}
+					</p>
+				)}
 
 				{hasImages && (
 					<motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className='card relative'>
@@ -335,10 +292,10 @@ export default function Page() {
 							<span>{totalSize}</span>
 						</div>
 						<ul className='divide-y divide-slate-200'>
-							{images.map((item, index) => {
+							{images.map(item => {
 								const { file, preview, converted, converting } = item
 								return (
-									<li key={`${file.name}-${index}`} className='flex items-center gap-4 py-3'>
+									<li key={preview} className='flex items-center gap-4 py-3'>
 										<div className='h-12 w-12 overflow-hidden rounded-xl border border-slate-200 bg-slate-50'>
 											<img src={preview} alt={file.name} className='h-full w-full object-cover' />
 										</div>
@@ -351,27 +308,27 @@ export default function Page() {
 										</div>
 										<div className='flex flex-wrap justify-end gap-2 text-xs'>
 											<button
-												onClick={() => handleConvertImage(index)}
-												disabled={!!converting}
+												onClick={() => handleConvertImage(item)}
+												disabled={converting || batchConverting}
 												className='rounded-full px-3 py-1 font-medium transition disabled:cursor-not-allowed disabled:text-slate-300'>
 												{converting ? '转换中...' : converted ? '重新转换' : '转换'}
 											</button>
 											{converted ? (
 												<>
 													<button
-														onClick={() => handleCompareImage(index)}
+														onClick={() => setComparePreview(preview)}
 														className='border-brand text-brand hover:bg-brand/10 rounded-full border px-3 py-1 font-semibold transition'>
 														对比
 													</button>
 													<button
-														onClick={() => handleDownloadImage(index)}
+														onClick={() => handleDownloadImage(item)}
 														className='border-brand text-brand hover:bg-brand/10 rounded-full border px-3 py-1 font-semibold transition'>
 														下载
 													</button>
 												</>
 											) : null}
 											<button
-												onClick={() => handleRemoveImage(index)}
+												onClick={() => handleRemoveImage(item)}
 												className='rounded-full border border-red-200 px-3 py-1 font-medium text-rose-400 transition hover:bg-rose-50'>
 												移除
 											</button>
@@ -404,7 +361,6 @@ export default function Page() {
 									/>
 									<span className='w-12 text-right text-sm font-medium'>{Math.round(quality * 100)}%</span>
 								</div>
-								<p className='text-xs text-slate-500'>使用 canvas.toDataURL('image/webp', {quality.toFixed(2)})</p>
 							</div>
 							<div className='flex items-center gap-3'>
 								<div className='flex items-center gap-2'>
@@ -427,7 +383,7 @@ export default function Page() {
 											max={10000}
 											step={100}
 											value={maxWidth}
-											onChange={event => setMaxWidth(Math.max(100, parseInt(event.target.value) || 1200))}
+											onChange={event => setMaxWidth(Math.min(10000, Math.max(100, parseInt(event.target.value) || 1200)))}
 											className='w-24 rounded border border-slate-200 px-2 py-1 text-sm'
 										/>
 										<span className='text-xs text-slate-500'>px</span>
@@ -438,12 +394,12 @@ export default function Page() {
 						<div className='flex flex-wrap gap-2 text-sm'>
 							<button
 								onClick={handleConvertAll}
-								disabled={!hasConvertible || batchConverting}
+								disabled={!hasImages || batchConverting || images.some(item => item.converting)}
 								className='rounded-full border border-slate-200 px-4 py-2 font-medium transition disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-300'>
 								{batchConverting ? '全部转换中…' : '全部转换'}
 							</button>
 							<button
-								onClick={handleDownloadAll}
+								onClick={() => images.forEach(handleDownloadImage)}
 								disabled={!hasConverted}
 								className='border-brand text-brand rounded-full border px-4 py-2 font-semibold transition disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-300'>
 								全部下载
@@ -453,19 +409,19 @@ export default function Page() {
 				</motion.div>
 			</div>
 
-			{compareIndex !== null && images[compareIndex]?.converted && (
-				<DialogModal open={true} onClose={handleCloseCompare} className='w-full'>
-					<div className='grid w-full grid-cols-2 gap-4' onClick={handleCloseCompare}>
+			{comparison?.converted && (
+				<DialogModal open={true} onClose={closeComparison} className='w-full'>
+					<div className='grid w-full grid-cols-2 gap-4' onClick={closeComparison}>
 						<div className='flex flex-col items-end p-4'>
 							<div>
-								<div className='text-secondary text-center text-sm font-medium'>原图 ({formatBytes(images[compareIndex].file.size)})</div>
-								<img src={images[compareIndex].preview} alt='Original' className='mt-3 max-h-[90vh] rounded-xl bg-slate-100' />
+								<div className='text-secondary text-center text-sm font-medium'>原图 ({formatBytes(comparison.file.size)})</div>
+								<img src={comparison.preview} alt='原图' className='mt-3 max-h-[90vh] rounded-xl bg-slate-100' />
 							</div>
 						</div>
 						<div className='flex flex-col items-start p-4'>
 							<div>
-								<div className='text-secondary text-center text-sm font-medium'>WEBP ({formatBytes(images[compareIndex].converted!.size)})</div>
-								<img src={images[compareIndex].converted!.url} alt='Converted' className='mt-3 max-h-[90vh] rounded-xl bg-slate-100' />
+								<div className='text-secondary text-center text-sm font-medium'>WEBP ({formatBytes(comparison.converted.size)})</div>
+								<img src={comparison.converted.url} alt='转换后的图片' className='mt-3 max-h-[90vh] rounded-xl bg-slate-100' />
 							</div>
 						</div>
 					</div>

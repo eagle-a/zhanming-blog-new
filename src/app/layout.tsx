@@ -44,8 +44,7 @@ export async function generateMetadata(): Promise<Metadata> {
 		metadataBase: new URL(SITE_URL),
 		title,
 		description,
-		alternates: { canonical: '/' },
-		openGraph: { title, description, url: '/' },
+		openGraph: { title, description },
 		twitter: { title, description }
 	}
 }

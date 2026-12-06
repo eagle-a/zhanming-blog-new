@@ -150,9 +150,9 @@ pnpm media:maintain -- --action=plan
 
 `pnpm test` 包含进程内 PostgreSQL 仓储测试（执行实际迁移，不读取业务数据库凭据）；`pnpm test:browser` 使用隔离页面中的真实审稿组件和模拟接口，不访问真实管理员 API。
 
-首次运行浏览器测试：`pnpm exec playwright install chromium`。已有 Chromium 时可设置 `REVIEW_BROWSER_EXECUTABLE` 指向可执行文件。截图与 trace 写入系统临时目录，不进入仓库。CI 会安装 Chromium 并运行同一套测试。
+运行 `pixi run --locked check-release` 可执行发布检查并安装匹配的 Chromium 无头浏览器。单独运行浏览器测试前可用 `pixi run --locked pnpm exec playwright install --only-shell chromium` 安装它。截图与 trace 写入系统临时目录，不进入仓库。
 
-`pnpm build` 后运行 `pnpm test:production`，以只读占位配置启动独立生产服务，验证审批/编辑登录页的真实 CSP、通知样式和移动端布局；登录请求被模拟，不使用真实凭据。CI 也执行该检查。
+`pnpm build` 后运行 `pnpm test:production`，以只读占位配置启动独立生产服务，验证 CSP、移动端布局、规范 URL 和图片转换。登录请求使用测试数据。CI 和生产发布都执行该检查。
 
 Sonner 2.0.8 使用 `patches/sonner@2.0.8.patch` 禁止运行时注入内联 CSS，统一从 `globals.css` 导入其公开静态样式。升级 Sonner 时必须重新评估补丁并通过生产 CSP 测试，不得用放宽 `style-src` 代替修复。
 

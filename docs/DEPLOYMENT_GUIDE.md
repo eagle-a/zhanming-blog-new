@@ -22,7 +22,7 @@ pixi run --locked release
 它依次做四件事：
 
 1. **发布前提检查**：工作区干净、当前分支是 `main`、`vercel.json` 里 `git.deploymentEnabled.main` 仍然是 `false`（保持 Vercel 的 Git 集成自动部署关闭）。
-2. **本地质量门禁**运行 `pnpm check`，验证工具版本与锁文件，执行依赖审计、单元测试、类型检查、格式检查、迁移校验和构建。任何一步失败都会中止发布。
+2. **本地质量门禁**运行 `pnpm check:release`。它验证工具版本与锁文件，执行依赖审计、单元测试、类型检查、格式检查、迁移校验和构建，再安装匹配的 Chromium 无头浏览器并执行两组浏览器回归。任何一步失败都会中止发布。
 3. **导出提交快照**：用 `git archive` 把该提交导出到临时目录。`.env`、`node_modules`、未提交的改动和本地资料都不会进发布包。
 4. **Vercel 生产部署**使用脚本固定版本的 Vercel CLI 上传快照，并记录 `releaseCommit=<sha>`。云端通过 `packageManager` 声明的 pnpm 版本安装依赖。
 
@@ -30,14 +30,12 @@ pixi run --locked release
 
 ## 3. CI 与发布门禁
 
-推送到 `main` 会备份源码并触发 CI。CI 和本地发布共用 `pnpm check`，CI 还在干净环境中运行浏览器回归。发布脚本依据本地门禁决定能否上传，远端状态无法核对时会提示。
+推送到 `main` 会备份源码并触发 CI。CI 和本地发布共用 `pnpm check:release`。发布脚本依据本地门禁决定能否上传，远端状态无法核对时会提示。
 
-如果改动涉及页面、框架或浏览器版本，在提交前运行浏览器回归。
+提交前可运行与发布相同的完整校验。
 
 ```powershell
-pixi run --locked check
-pixi run --locked pnpm test:browser
-pixi run --locked pnpm test:production
+pixi run --locked check-release
 ```
 
 ## 4. 发布前手检

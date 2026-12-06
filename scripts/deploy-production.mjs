@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import path from 'node:path'
 import { checkReleaseState } from './check-release-state.mjs'
 import { createReleaseSnapshot } from './release-snapshot.mjs'
 import { assertToolchain } from './toolchain.mjs'
@@ -17,21 +18,28 @@ try {
 	if (skipLocalCheck) {
 		console.warn('警告: --skip-check 跳过了本地校验，这次发布的是未经测试的代码。')
 	} else {
-		console.log('运行 pnpm check，验证工具链、依赖、测试、类型、格式、迁移和构建。')
-		const check = spawnSync('pnpm', ['check'], {
+		console.log('运行 pnpm check:release，验证工具链、依赖、构建和浏览器回归。')
+		const pnpm = process.env.npm_execpath
+		if (!pnpm) throw new Error('Run the release through pnpm deploy:production.')
+		const pnpmIsScript = /\.(?:cjs|mjs|js)$/i.test(pnpm)
+		const check = spawnSync(pnpmIsScript ? process.execPath : pnpm, [...(pnpmIsScript ? [pnpm] : []), 'check:release'], {
 			stdio: 'inherit',
-			shell: process.platform === 'win32',
 			windowsHide: true
 		})
 		if (check.error) throw check.error
 		if (check.status !== 0) throw new Error('Release refused: 本地校验未通过。修好之后重跑，或用 --skip-check 明确跳过。')
+		const verifiedRelease = await checkReleaseState()
+		if (verifiedRelease.sha !== release.sha) throw new Error('Release refused: the commit changed while running checks.')
 	}
 
 	snapshot = await createReleaseSnapshot(release.sha)
 	console.log(`Deploying ${release.sha} to Vercel production`)
+	const windows = process.platform === 'win32'
+	const npm = windows ? [path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js')] : []
 	const result = spawnSync(
-		'npm',
+		windows ? process.execPath : 'npm',
 		[
+			...npm,
 			'exec',
 			'--yes',
 			`--package=${vercelCli}`,
@@ -50,7 +58,6 @@ try {
 		{
 			stdio: 'inherit',
 			cwd: snapshot.directory,
-			shell: process.platform === 'win32',
 			windowsHide: true
 		}
 	)

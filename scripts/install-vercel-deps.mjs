@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { assertToolchain } from './toolchain.mjs'
 
 const { packageManager } = assertToolchain({ cloud: true })
+console.log(`Vercel toolchain: Node.js ${process.versions.node}, ${packageManager}`)
 if (!process.env.npm_execpath) throw new Error('Run npm run install:vercel to install the Vercel build dependencies.')
 
 const install = spawnSync(

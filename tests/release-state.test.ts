@@ -84,7 +84,9 @@ test('发布前提检查不再访问 GitHub Actions', async () => {
 
 test('生产部署在本地跑质量门禁，并保留显式跳过开关', async () => {
 	const deploy = await readFile(new URL('../scripts/deploy-production.mjs', import.meta.url), 'utf8')
-	assert.match(deploy, /pnpm check/)
+	const { scripts } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+	assert.match(deploy, /['"]check:release['"]/)
+	assert.match(scripts['check:release'], /^pnpm check && .*playwright install.* && pnpm test:browser && pnpm test:production$/)
 	assert.match(deploy, /--skip-check/)
 	assert.match(deploy, /本地校验未通过/)
 	assert.doesNotMatch(deploy, /release\.ciRun/)

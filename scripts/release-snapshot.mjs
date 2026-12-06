@@ -25,7 +25,7 @@ export async function createReleaseSnapshot(sha, cwd = process.cwd()) {
 					'-NoProfile',
 					'-NonInteractive',
 					'-Command',
-					`$ErrorActionPreference='Stop'; Expand-Archive -LiteralPath ${literal(archive)} -DestinationPath ${literal(directory)}`
+					`$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory(${literal(archive)}, ${literal(directory)})`
 				],
 				{ windowsHide: true, timeout: 60_000 }
 			)

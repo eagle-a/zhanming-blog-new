@@ -1,4 +1,5 @@
-import { test, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test } from './fixtures.mjs'
 
 test('mobile public shell has no continuous rendering loop', async ({ page, context }) => {
 	await page.setViewportSize({ width: 390, height: 844 })

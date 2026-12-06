@@ -20,7 +20,7 @@
 
 ## 运行说明
 
-- 用 `pixi run --locked install` 安装依赖，`pixi run --locked check` 运行与发布共用的门禁。门禁先校验工具版本和依赖锁文件，再审计生产和开发依赖。
+- 用 `pixi run --locked install` 安装依赖。`pixi run --locked check` 校验工具版本和冻结锁文件，并执行审计、单元测试和构建。`pixi run --locked check-release` 再安装匹配的 Chromium 并执行浏览器回归。
 - CI 使用 `.nvmrc` 和 `packageManager`。Vercel 使用 `engines.node` 选择 Node 主版本，并通过 `npm run install:vercel` 使用清单里的 pnpm 版本执行冻结安装。
 - Windows 的开发和构建命令默认使用 Webpack，避免 Turbopack 生成的外部包链接在本机无法读取。Linux 和 Vercel 使用 Next.js 默认的 Turbopack。
 - 公开接口配额按一分钟计。搜索每 IP 120 次、每进程 600 次，CSP 报告每 IP 30 次、每进程 240 次，Agent 投稿每 IP 30 次、每进程 300 次。每 IP 额度只读取 Vercel 提供的客户端地址。跨实例的统一配额由 Vercel Firewall 配置。
@@ -34,6 +34,6 @@
 | 应用依赖   | `package.json`。修复传递依赖时优先更新引入它的包                                                     | `pixi run pnpm install --no-frozen-lockfile`                                               |
 | Vercel CLI | `scripts/deploy-production.mjs` 内的发布工具版本                                                     | 验证新 CLI 能登录并查询项目，再用发布脚本验证                                              |
 
-每次升级后运行 `pixi run --locked install` 和 `pixi run --locked check`，一起提交变更的声明与锁文件。升级 Next.js、React 或 Playwright 后，再运行开发与生产模式的浏览器测试。Playwright 升级时用 `pixi run pnpm exec playwright install chromium` 安装与新版本配套的浏览器。
+每次升级后运行 `pixi run --locked install` 和 `pixi run --locked check-release`，一起提交版本声明、锁文件与对应改动。
 
 本地和 CI 要求精确的 Node.js 与 pnpm 版本。Vercel 使用同一 Node.js 主版本并自行管理补丁版本，安装时使用 `packageManager` 指定的精确 pnpm 版本。
