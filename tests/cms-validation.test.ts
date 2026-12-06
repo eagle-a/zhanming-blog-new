@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mediaProxyUrl } from '../src/lib/media-url.ts'
-import { mediaPayloadSchema, postInputSchema } from '../src/lib/post-validation.ts'
+import { adminPostInputSchema, mediaPayloadSchema, postInputSchema } from '../src/lib/post-validation.ts'
 
 const validPost = {
 	slug: 'safe-post',
@@ -17,6 +17,9 @@ const validPost = {
 
 test('validates article write input and rejects unsafe cover URLs', () => {
 	assert.equal(postInputSchema.safeParse(validPost).success, true)
+	assert.equal(adminPostInputSchema.safeParse(validPost).success, true)
+	assert.equal(adminPostInputSchema.safeParse({ ...validPost, publishedAt: '2026-08-07T10:00' }).success, false)
+	assert.equal(adminPostInputSchema.safeParse({ ...validPost, publishedAt: '2026-02-30T10:00+08:00' }).success, false)
 	assert.equal(postInputSchema.safeParse({ ...validPost, slug: '../escape' }).success, false)
 	assert.equal(postInputSchema.safeParse({ ...validPost, coverUrl: 'javascript:alert(1)' }).success, false)
 	assert.equal(postInputSchema.safeParse({ ...validPost, tags: Array.from({ length: 31 }, (_, index) => `tag-${index}`) }).success, false)

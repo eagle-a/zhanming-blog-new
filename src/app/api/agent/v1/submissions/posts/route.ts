@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { agentPostSubmissionSchema } from '@/lib/agent-submission-validation'
+import { explicitPublicationDate } from '@/lib/post-validation'
 import { createPostSubmissionWithTicket } from '@/lib/submissions-repository'
 import { routeErrorResponse } from '@/lib/route-errors'
 import { readSubmissionTicketAuthorization } from '@/lib/submission-ticket'
@@ -36,7 +37,7 @@ export async function POST(request: Request): Promise<Response> {
 		} catch {
 			return Response.json({ error: '请求正文必须是有效 UTF-8' }, { status: 400 })
 		}
-		const input = agentPostSubmissionSchema.parse(JSON.parse(bodyText))
+		const input = agentPostSubmissionSchema.extend({ publishedAt: explicitPublicationDate }).parse(JSON.parse(bodyText))
 		const result = await createPostSubmissionWithTicket(ticket, input, idempotencyKey)
 		return Response.json(result, { status: 202, headers: { 'Cache-Control': 'no-store' } })
 	} catch (error) {

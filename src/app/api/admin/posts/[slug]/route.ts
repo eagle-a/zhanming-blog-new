@@ -1,7 +1,7 @@
 import { revalidateTag } from 'next/cache'
 import { assertAdminMutationRequest } from '@/lib/admin-auth'
 import { assertValidSlug } from '@/lib/config-validation'
-import { postInputSchema } from '@/lib/post-validation'
+import { adminPostInputSchema } from '@/lib/post-validation'
 import { softDeletePost, upsertPost } from '@/lib/posts-repository'
 import { routeErrorResponse } from '@/lib/route-errors'
 
@@ -13,7 +13,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ slug:
 		assertAdminMutationRequest(request)
 		const { slug: rawSlug } = await context.params
 		const slug = assertValidSlug(rawSlug)
-		const input = postInputSchema.parse(await request.json())
+		const input = adminPostInputSchema.parse(await request.json())
 		if (input.slug !== slug) return Response.json({ error: '编辑模式不能修改 slug' }, { status: 400 })
 		const post = await upsertPost(input)
 		revalidateTag('posts', { expire: 0 })

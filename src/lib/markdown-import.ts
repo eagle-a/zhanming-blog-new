@@ -1,4 +1,5 @@
 import { validateSlug } from './config-validation.ts'
+import { parsePublicationDate } from './publication-schedule.ts'
 
 type ImportableForm = {
 	slug: string
@@ -117,10 +118,9 @@ function parseBoolean(value: string): boolean {
 }
 
 function parseDate(value: string): string {
-	const date = parseString(value)
-	if (/^\d{4}-\d{2}-\d{2}$/.test(date)) return `${date}T00:00`
-	if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(date)) return date.slice(0, 16).replace(' ', 'T')
-	throw new Error('Markdown 元信息中的 date 必须使用 YYYY-MM-DD 或 YYYY-MM-DDTHH:mm')
+	const date = parsePublicationDate(parseString(value))
+	if (date) return date
+	throw new Error('Markdown 元信息中的 date 无效。请使用 YYYY-MM-DD 或 ISO 日期时间，例如 2026-12-06T10:00:00+08:00')
 }
 
 function inferSlug(filename: string): string | undefined {

@@ -10,7 +10,7 @@ slug: test-post
 summary: "一段摘要"
 tags: ["Next.js", "Vercel"]
 category: 总结
-date: 2026-08-07T13:21
+date: 2026-08-07T13:21:15+08:00
 hidden: false
 ---
 
@@ -27,7 +27,7 @@ hidden: false
 		summary: '一段摘要',
 		tags: ['Next.js', 'Vercel'],
 		category: '总结',
-		date: '2026-08-07T13:21',
+		date: '2026-08-07T05:21:15.000Z',
 		hidden: false,
 		md: '正文内容\n'
 	})
@@ -55,4 +55,5 @@ test('rejects invalid frontmatter values instead of silently importing them', ()
 	assert.throws(() => parseMarkdownImport('---\nslug: ../bad\n---\n正文'), /slug 不合法/)
 	assert.throws(() => parseMarkdownImport('---\nhidden: yes\n---\n正文'), /hidden/)
 	assert.throws(() => parseMarkdownImport('---\ntags: [bad yaml]\n---\n正文'), /tags/)
+	assert.throws(() => parseMarkdownImport('---\ndate: 2026-02-30T09:00:00+08:00\n---\n正文'), /date/)
 })

@@ -104,7 +104,7 @@ const payload = agentPostSubmissionSchema.parse({
 	coverUrl: null,
 	category: imported.form.category || null,
 	tags: imported.form.tags || [],
-	publishedAt: new Date(imported.form.date || fileStat.mtime).toISOString(),
+	publishedAt: imported.form.date ?? fileStat.mtime.toISOString(),
 	source: {
 		summary: `Submitted from ${path.basename(filePath)}`,
 		evidenceIds: [],

@@ -5,6 +5,7 @@ import { head, put } from '@vercel/blob'
 import { isAllowedMediaPathname, mediaProxyUrl } from '@/lib/media-url'
 import { registerPendingMedia } from '@/lib/media-lifecycle'
 import { extensionFromFileName, mimeTypeForExtension } from '@/lib/static-media-migration'
+import { MAX_ADMIN_MEDIA_BYTES } from '@/lib/admin-image-policy'
 
 /**
  * Server-side Blob writes for administrator uploads.
@@ -17,7 +18,6 @@ import { extensionFromFileName, mimeTypeForExtension } from '@/lib/static-media-
  * than the limit below have to be compressed before uploading.
  */
 
-export const MAX_ADMIN_MEDIA_BYTES = 4 * 1024 * 1024
 const BLOB_CACHE_MAX_AGE = 31_536_000
 const CONTENT_NAMESPACES = new Set(['site', 'bloggers', 'projects', 'shares', 'pictures'])
 const SLUG_PATTERN = /^[a-z0-9_-]{1,100}$/i

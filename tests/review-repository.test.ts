@@ -8,6 +8,7 @@ import { build } from 'esbuild'
 import { PGlite } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/pglite'
 import type * as Repository from '../src/lib/submissions-repository'
+import type * as PostsRepository from '../src/lib/posts-repository'
 
 test('review repository: migrations, optimistic writes, exact approval, and cursor pagination', async () => {
 	// PostgreSQL in memory only: never uses DATABASE_URL, credentials, sockets or persistent storage.
@@ -20,7 +21,10 @@ test('review repository: migrations, optimistic writes, exact approval, and curs
 		const journal = JSON.parse(await readFile(new URL('../drizzle/meta/_journal.json', import.meta.url), 'utf8'))
 		for (const migration of journal.entries) await pg.exec(await readFile(new URL(`../drizzle/${migration.tag}.sql`, import.meta.url), 'utf8'))
 		const bundle = await build({
-			entryPoints: [fileURLToPath(new URL('../src/lib/submissions-repository.ts', import.meta.url))],
+			stdin: {
+				contents: 'export * from "./src/lib/submissions-repository"; export { upsertPost, restorePostRevision, getPost } from "./src/lib/posts-repository";',
+				resolveDir: root
+			},
 			absWorkingDir: root,
 			bundle: true,
 			write: false,
@@ -43,7 +47,7 @@ test('review repository: migrations, optimistic writes, exact approval, and curs
 		})
 		const module = { exports: {} }
 		new Function('require', 'module', 'exports', bundle.outputFiles[0].text)(require, module, module.exports)
-		const repo = module.exports as typeof Repository
+		const repo = module.exports as typeof Repository & Pick<typeof PostsRepository, 'upsertPost' | 'restorePostRevision' | 'getPost'>
 		const payload = {
 			title: 'First',
 			slug: 'first',
@@ -97,6 +101,26 @@ test('review repository: migrations, optimistic writes, exact approval, and curs
 		assert.equal(second.nextCursor, null)
 		await repo.rejectContentSubmission('b', 'Needs sources', hash)
 		await assert.rejects(repo.updatePendingPostSubmission('b', payload, hash), /处理/)
+		const draft = await repo.upsertPost({ ...payload, slug: 'cms-edit', status: 'draft' })
+		assert.equal(draft.version, 1)
+		assert.equal(await repo.getPost(draft.slug), null)
+		const updated = await repo.upsertPost({
+			...payload,
+			slug: draft.slug,
+			status: 'published',
+			coverUrl: 'https://example.com/cover.png',
+			expectedVersion: draft.version,
+			tags: ['Second', 'First']
+		})
+		assert.equal(updated.version, 2)
+		assert.deepEqual(updated.tags, ['First', 'Second'])
+		assert.equal((await repo.getPost(draft.slug))?.version, 2)
+		await assert.rejects(repo.upsertPost({ ...payload, slug: draft.slug, status: 'draft', expectedVersion: draft.version }), /已被其他会话修改/)
+		const restored = await repo.restorePostRevision(draft.slug, draft.version)
+		assert.equal(restored.version, 3)
+		assert.equal(restored.status, 'draft')
+		assert.equal(restored.cover, undefined)
+		assert.equal(await repo.getPost(draft.slug), null)
 	} finally {
 		delete context.__reviewTestDb
 		await pg.close()

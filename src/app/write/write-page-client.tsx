@@ -9,7 +9,7 @@ import { WriteActions } from './components/actions'
 import { WritePreview } from './components/preview'
 
 export default function WritePageClient() {
-	const { form, cover, reset } = useWriteStore()
+	const { form, cover, reset, mode } = useWriteStore()
 	useEffect(() => reset(), [reset])
 	const { isPreview, closePreview } = usePreviewStore()
 
@@ -19,7 +19,7 @@ export default function WritePageClient() {
 		<WritePreview form={form} coverPreviewUrl={coverPreviewUrl} onClose={closePreview} />
 	) : (
 		<>
-			<h1 className='sr-only'>新建文章</h1>
+			<h1 className='sr-only'>{mode === 'edit' ? '编辑文章' : '新建文章'}</h1>
 			<div className='flex h-full justify-center gap-6 px-6 pt-24 pb-12'>
 				<WriteEditor />
 				<WriteSidebar />

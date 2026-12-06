@@ -40,9 +40,21 @@ export function toLocalDateTimeInput(value: string | Date): string {
 }
 
 export function fromLocalDateTimeInput(value: string): string | null {
-	if (!value) return null
-	const date = new Date(value)
-	return Number.isNaN(date.getTime()) ? null : date.toISOString()
+	return value.includes('T') && !/(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? parsePublicationDate(value) : null
+}
+
+export function parsePublicationDate(value: string): string | null {
+	const match = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?)(Z|[+-]\d{2}:\d{2})?)?$/.exec(value.trim())
+	if (!match) return null
+	const [, day, time = '00:00', offset] = match
+	const localTime = `${day}T${time}`
+	const checked = new Date(`${localTime}Z`)
+	// Reject calendar overflow and 24:00 before applying the offset or local timezone.
+	if (!Number.isFinite(checked.getTime()) || checked.toISOString().slice(0, 16) !== localTime.slice(0, 16)) return null
+	const date = new Date(`${localTime}${offset ?? ''}`)
+	if (!Number.isFinite(date.getTime())) return null
+	if (!offset && toLocalDateTimeInput(date) !== localTime.slice(0, 16)) return null
+	return date.toISOString()
 }
 
 export function formatLocalDateTime(value: string | Date): string {

@@ -5,6 +5,7 @@ import {
 	describeRemaining,
 	fromLocalDateTimeInput,
 	formatLocalDateTime,
+	parsePublicationDate,
 	publicationSchedule,
 	scheduledSubmissionError,
 	toLocalDateTimeInput
@@ -78,4 +79,24 @@ test('local publish-time text round-trips through the datetime-local input forma
 	assert.equal(toLocalDateTimeInput('not-a-date'), '')
 	assert.equal(fromLocalDateTimeInput(''), null)
 	assert.equal(fromLocalDateTimeInput('not-a-date'), null)
+})
+
+test('explicit offsets keep the same instant across timezones and invalid local times are rejected', () => {
+	const previous = process.env.TZ
+	try {
+		process.env.TZ = 'Asia/Shanghai'
+		assert.equal(parsePublicationDate('2026-12-06T10:00:00+08:00'), '2026-12-06T02:00:00.000Z')
+		assert.equal(fromLocalDateTimeInput('2026-12-06T10:00'), '2026-12-06T02:00:00.000Z')
+		process.env.TZ = 'America/New_York'
+		assert.equal(parsePublicationDate('2026-12-06T10:00:00+08:00'), '2026-12-06T02:00:00.000Z')
+		assert.equal(fromLocalDateTimeInput('2026-12-06T10:00'), '2026-12-06T15:00:00.000Z')
+		assert.equal(fromLocalDateTimeInput('2026-03-08T02:30'), null)
+		assert.equal(parsePublicationDate('2026-03-08T02:30:00-05:00'), '2026-03-08T07:30:00.000Z')
+		for (const invalid of ['2026-02-29', '2026-04-31T11:00Z', '2026-09-24T24:00Z', '2026-01-01T12:30:60Z', '2026-09-24T10:00+24:00']) {
+			assert.equal(parsePublicationDate(invalid), null, invalid)
+		}
+	} finally {
+		if (previous === undefined) delete process.env.TZ
+		else process.env.TZ = previous
+	}
 })

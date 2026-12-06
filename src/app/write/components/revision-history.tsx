@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import { toast } from 'sonner'
 import { History, RotateCcw, X, ChevronRight } from 'lucide-react'
+import { useWriteStore } from '../stores/write-store'
 
 type RevisionSummary = {
 	id: number
@@ -53,6 +54,7 @@ type RevisionHistoryProps = {
 }
 
 export function RevisionHistory({ slug, currentVersion, onRestore }: RevisionHistoryProps) {
+	const writing = useWriteStore(state => state.loading)
 	const [open, setOpen] = useState(false)
 	const [loading, setLoading] = useState(false)
 	const [revisions, setRevisions] = useState<RevisionSummary[]>([])
@@ -102,8 +104,10 @@ export function RevisionHistory({ slug, currentVersion, onRestore }: RevisionHis
 	)
 
 	const handleRestore = async () => {
-		if (!selectedVersion) return
+		const { loading: writing, session, setLoading: setWriting } = useWriteStore.getState()
+		if (writing || !selectedVersion) return
 		if (!window.confirm(`确定恢复到版本 ${selectedVersion} 吗？这将创建一个新版本，不会丢失当前内容。`)) return
+		setWriting(true)
 		setRestoring(true)
 		try {
 			const res = await fetch(`/api/admin/posts/${encodeURIComponent(slug)}/revisions/${selectedVersion}`, {
@@ -115,6 +119,7 @@ export function RevisionHistory({ slug, currentVersion, onRestore }: RevisionHis
 				throw new Error(body.error || '恢复修订失败')
 			}
 			const post = await res.json()
+			if (useWriteStore.getState().session !== session) return
 			toast.success(`已恢复到版本 ${selectedVersion}`)
 			onRestore({
 				contentMd: post.contentMd,
@@ -130,9 +135,11 @@ export function RevisionHistory({ slug, currentVersion, onRestore }: RevisionHis
 			setOpen(false)
 			setSelectedVersion(null)
 			setRevisionDetail(null)
+			setHasLoaded(false)
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : '恢复修订失败')
 		} finally {
+			if (useWriteStore.getState().session === session) setWriting(false)
 			setRestoring(false)
 		}
 	}
@@ -238,7 +245,7 @@ export function RevisionHistory({ slug, currentVersion, onRestore }: RevisionHis
 												{revisionDetail.version !== currentVersion && (
 													<button
 														onClick={handleRestore}
-														disabled={restoring}
+														disabled={writing}
 														className='brand-btn inline-flex items-center gap-2 px-4 py-2 text-sm disabled:opacity-60'>
 														<RotateCcw className='h-4 w-4' />
 														{restoring ? '恢复中...' : '恢复此版本'}

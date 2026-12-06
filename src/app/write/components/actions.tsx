@@ -2,7 +2,7 @@ import { motion } from 'motion/react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
-import { useWriteStore, formatDateTimeLocal } from '../stores/write-store'
+import { useWriteStore } from '../stores/write-store'
 import { usePreviewStore } from '../stores/preview-store'
 import { usePublish } from '../hooks/use-publish'
 import { parseMarkdownImport } from '@/lib/markdown-import'
@@ -46,16 +46,17 @@ export function WriteActions() {
 		}
 	}
 
-	const buttonText = isAuth ? (mode === 'edit' ? '更新' : '发布') : mode === 'edit' ? '登录并更新' : '登录并发布'
+	const action = form.hidden ? '保存草稿' : mode === 'edit' ? '更新' : '发布'
+	const buttonText = isAuth ? action : `登录并${action}`
 
-	const handleDelete = () => {
+	const handleDelete = async () => {
 		if (!isAuth) {
 			toast.info('请先登录文章后台')
 			return
 		}
 		const confirmMsg = form?.title ? `确定删除《${form.title}》吗？该操作不可恢复。` : '确定删除当前文章吗？该操作不可恢复。'
 		if (window.confirm(confirmMsg)) {
-			onDelete()
+			if (await onDelete()) router.push('/blog')
 		}
 	}
 
@@ -64,20 +65,24 @@ export function WriteActions() {
 	}
 
 	const handleMdFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-		const file = e.target.files?.[0]
+		const input = e.currentTarget
+		const file = input.files?.[0]
 		if (!file) return
+		const { session } = useWriteStore.getState()
 
 		try {
 			const text = await file.text()
+			const current = useWriteStore.getState()
+			if (session !== current.session || current.loading) return
 			const imported = parseMarkdownImport(text, file.name)
-			const updates = mode === 'edit' ? { ...imported.form, slug: form.slug } : imported.form
+			const updates = current.mode === 'edit' ? { ...imported.form, slug: current.form.slug } : imported.form
 			updateForm(updates)
 			const detail = imported.importedFields.length > 0 ? `，已识别${imported.importedFields.join('、')}` : ''
 			toast.success(`已导入 Markdown 正文${detail}`)
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : '导入失败，请重试')
 		} finally {
-			if (e.currentTarget) e.currentTarget.value = ''
+			input.value = ''
 		}
 	}
 
@@ -92,17 +97,16 @@ export function WriteActions() {
 						currentVersion={form.version}
 						onRestore={payload => {
 							updateForm({
-								...form,
 								md: payload.contentMd,
 								version: payload.version,
 								title: payload.title,
 								summary: payload.summary,
 								tags: payload.tags,
 								category: payload.category ?? '',
-								date: payload.date ? formatDateTimeLocal(new Date(payload.date)) : form.date,
+								date: payload.date || form.date,
 								hidden: payload.status !== 'published'
 							})
-							toast.success(`已恢复到版本 ${payload.version}，请检查后点击更新`)
+							useWriteStore.getState().setCover(payload.cover ? { id: crypto.randomUUID(), type: 'url', url: payload.cover } : null)
 						}}
 					/>
 				)}
@@ -160,7 +164,7 @@ export function WriteActions() {
 					whileHover={{ scale: 1.05 }}
 					whileTap={{ scale: 0.95 }}
 					className='brand-btn px-6'
-					disabled={loading}
+					disabled={loading || saving}
 					onClick={handleImportOrPublish}>
 					{buttonText}
 				</motion.button>

@@ -29,7 +29,7 @@ export type PostWriteInput = {
 }
 
 export class PostConflictError extends Error {
-	constructor(message = '文章已被其他会话修改，请刷新后重试') {
+	constructor(message = '文章已被其他会话修改') {
 		super(message)
 		this.name = 'PostConflictError'
 	}
@@ -73,11 +73,11 @@ function toPostRecord(row: PostRow, tagNames: string[]): PostRecord {
 	}
 }
 
-async function tagsByPostIds(postIds: number[]): Promise<Map<number, string[]>> {
+async function tagsByPostIds(postIds: number[], db: ReturnType<typeof getDb> | DatabaseTransaction = getDb()): Promise<Map<number, string[]>> {
 	const result = new Map<number, string[]>()
 	if (postIds.length === 0) return result
 
-	const rows = await getDb()
+	const rows = await db
 		.select({ postId: postTags.postId, name: tags.name })
 		.from(postTags)
 		.innerJoin(tags, eq(postTags.tagId, tags.id))
@@ -172,7 +172,7 @@ export async function upsertPostInTransaction(
 	input: PostWriteInput,
 	createdBy = 'admin',
 	mode: 'upsert' | 'create-only' = 'upsert'
-): Promise<void> {
+): Promise<PostRecord> {
 	await lockMediaReferenceMutation(tx)
 	const tagNames = normalizeTags(input.tags)
 	const category = normalizeCategory(input.category)
@@ -197,7 +197,7 @@ export async function upsertPostInTransaction(
 	}
 
 	const nextVersion = current ? current.version + 1 : 1
-	let postId: number
+	let saved: PostRow
 
 	if (current) {
 		const [updated] = await tx
@@ -215,8 +215,8 @@ export async function upsertPostInTransaction(
 				deletedAt: null
 			})
 			.where(eq(posts.id, current.id))
-			.returning({ id: posts.id })
-		postId = updated.id
+			.returning()
+		saved = updated
 	} else {
 		const [created] = await tx
 			.insert(posts)
@@ -231,9 +231,10 @@ export async function upsertPostInTransaction(
 				publishedAt,
 				version: nextVersion
 			})
-			.returning({ id: posts.id })
-		postId = created.id
+			.returning()
+		saved = created
 	}
+	const postId = saved.id
 
 	await tx.insert(postRevisions).values({
 		postId,
@@ -265,14 +266,12 @@ export async function upsertPostInTransaction(
 	}
 
 	await markMediaReferencesCommitted(tx, input.coverUrl, input.contentMd)
+	const tagMap = await tagsByPostIds([postId], tx)
+	return toPostRecord(saved, tagMap.get(postId) || [])
 }
 
 export async function upsertPost(input: PostWriteInput): Promise<PostRecord> {
-	await getDb().transaction(tx => upsertPostInTransaction(tx, input))
-
-	const result = await getPost(input.slug, true)
-	if (!result) throw new Error('文章保存后无法读取')
-	return result
+	return getDb().transaction(tx => upsertPostInTransaction(tx, input))
 }
 
 export async function softDeletePost(slug: string): Promise<boolean> {
@@ -465,8 +464,7 @@ export async function getPostRevision(slug: string, version: number): Promise<Po
 }
 
 export async function restorePostRevision(slug: string, version: number): Promise<PostRecord> {
-	const db = getDb()
-	await db.transaction(async tx => {
+	return getDb().transaction(async tx => {
 		await lockMediaReferenceMutation(tx)
 		await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`post-slug:${slug}`}))`)
 		const [current] = await tx.select().from(posts).where(eq(posts.slug, slug)).for('update').limit(1)
@@ -495,14 +493,15 @@ export async function restorePostRevision(slug: string, version: number): Promis
 		const category = normalizeCategory(snapshot.category)
 		const publishedAt = snapshot.publishedAt ? new Date(snapshot.publishedAt) : current.publishedAt || new Date()
 		const nextVersion = current.version + 1
+		const coverUrl = snapshot.coverUrl === undefined ? current.coverUrl : snapshot.coverUrl
 
-		await tx
+		const [restored] = await tx
 			.update(posts)
 			.set({
 				title: snapshot.title || current.title,
 				summary: snapshot.summary ?? current.summary,
 				contentMd: revision.contentMd,
-				coverUrl: snapshot.coverUrl ?? current.coverUrl,
+				coverUrl,
 				category,
 				status: (snapshot.status as 'draft' | 'published') || current.status,
 				publishedAt,
@@ -511,6 +510,7 @@ export async function restorePostRevision(slug: string, version: number): Promis
 				deletedAt: null
 			})
 			.where(eq(posts.id, current.id))
+			.returning()
 
 		await tx.insert(postRevisions).values({
 			postId: current.id,
@@ -520,7 +520,7 @@ export async function restorePostRevision(slug: string, version: number): Promis
 				slug,
 				title: snapshot.title || current.title,
 				summary: snapshot.summary ?? current.summary,
-				coverUrl: snapshot.coverUrl ?? current.coverUrl,
+				coverUrl,
 				category,
 				tags: tagNames,
 				status: snapshot.status || current.status,
@@ -550,12 +550,10 @@ export async function restorePostRevision(slug: string, version: number): Promis
 				.onConflictDoNothing()
 		}
 
-		await markMediaReferencesCommitted(tx, snapshot.coverUrl ?? current.coverUrl, revision.contentMd)
+		await markMediaReferencesCommitted(tx, coverUrl, revision.contentMd)
+		const tagMap = await tagsByPostIds([restored.id], tx)
+		return toPostRecord(restored, tagMap.get(restored.id) || [])
 	})
-
-	const result = await getPost(slug, true)
-	if (!result) throw new Error('修订恢复后无法读取文章')
-	return result
 }
 
 export type PostSearchResult = {

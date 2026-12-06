@@ -1,23 +1,16 @@
 import { create } from 'zustand'
 import { toast } from 'sonner'
 import { hashFileSHA256 } from '@/lib/file-utils'
+import { adminImageError } from '@/lib/admin-image-policy'
 import { loadBlog } from '@/lib/load-blog'
+import { usePreviewStore } from './preview-store'
 import type { PublishForm, ImageItem } from '../types'
-
-export const formatDateTimeLocal = (date: Date = new Date()): string => {
-	const pad = (n: number) => String(n).padStart(2, '0')
-	const year = date.getFullYear()
-	const month = pad(date.getMonth() + 1)
-	const day = pad(date.getDate())
-	const hours = pad(date.getHours())
-	const minutes = pad(date.getMinutes())
-	return `${year}-${month}-${day}T${hours}:${minutes}`
-}
 
 type WriteStore = {
 	// Mode state
 	mode: 'create' | 'edit'
 	originalSlug: string | null
+	session: number
 	setMode: (mode: 'create' | 'edit', originalSlug?: string) => void
 
 	// Form state
@@ -51,7 +44,7 @@ const initialForm: PublishForm = {
 	title: '',
 	md: '',
 	tags: [],
-	date: formatDateTimeLocal(),
+	date: '',
 	summary: '',
 	hidden: false,
 	category: '',
@@ -62,6 +55,7 @@ export const useWriteStore = create<WriteStore>((set, get) => ({
 	// Mode state
 	mode: 'create',
 	originalSlug: null,
+	session: 0,
 	setMode: (mode, originalSlug) => set({ mode, originalSlug: originalSlug || null }),
 
 	// Form state
@@ -82,54 +76,42 @@ export const useWriteStore = create<WriteStore>((set, get) => ({
 		set(state => ({ images: [{ id, type: 'url', url }, ...state.images] }))
 	},
 	addFiles: async (files: FileList | File[]) => {
-		const { images } = get()
-		const arr = Array.from(files).filter(f => f.type.startsWith('image/'))
-		if (arr.length === 0) return []
-
-		const existingHashes = new Map<string, ImageItem>(
-			images.filter((it): it is Extract<ImageItem, { type: 'file' }> => it.type === 'file' && typeof it.hash === 'string').map(it => [it.hash as string, it])
-		)
-
+		const session = get().session
+		const failures: string[] = []
 		const computed = await Promise.all(
-			arr.map(async file => {
-				const hash = await hashFileSHA256(file)
-				return { file, hash }
+			Array.from(files, async file => {
+				const issue = adminImageError(file.name, file.size)
+				if (issue) {
+					failures.push(`${file.name}：${issue}`)
+					return null
+				}
+				try {
+					return { file, hash: await hashFileSHA256(file) }
+				} catch {
+					failures.push(`${file.name}：无法读取文件`)
+					return null
+				}
 			})
 		)
-
-		const seen = new Set<string>()
-		const unique = computed.filter(({ hash }) => {
-			if (existingHashes.has(hash)) return false
-			if (seen.has(hash)) return false
-			seen.add(hash)
-			return true
-		})
-
-		const resultImages: ImageItem[] = []
-
-		// 处理已存在的图片
-		for (const { hash } of computed) {
-			if (existingHashes.has(hash)) {
-				resultImages.push(existingHashes.get(hash)!)
+		if (get().session !== session) return []
+		const { images } = get()
+		const byHash = new Map(images.flatMap(item => (item.type === 'file' && item.hash ? [[item.hash, item] as const] : [])))
+		const added: ImageItem[] = []
+		const selected = new Set<ImageItem>()
+		for (const result of computed) {
+			if (!result) continue
+			const { file, hash } = result
+			let item = byHash.get(hash)
+			if (!item) {
+				item = { id: crypto.randomUUID(), type: 'file', file, previewUrl: URL.createObjectURL(file), filename: file.name, hash }
+				byHash.set(hash, item)
+				added.push(item)
 			}
+			selected.add(item)
 		}
-
-		// 处理新图片
-		if (unique.length > 0) {
-			const newItems: ImageItem[] = unique.map(({ file, hash }) => {
-				const id = Math.random().toString(36).slice(2, 10)
-				const previewUrl = URL.createObjectURL(file)
-				const filename = file.name
-				return { id, type: 'file', file, previewUrl, filename, hash }
-			})
-
-			set(state => ({ images: [...newItems, ...state.images] }))
-			resultImages.push(...newItems)
-		} else if (resultImages.length === 0) {
-			toast.info('图片已存在，不重复添加')
-		}
-
-		return resultImages
+		if (added.length) set({ images: [...added, ...images] })
+		if (failures.length) toast.error('部分图片无法添加', { description: failures.join('；') })
+		return [...selected]
 	},
 	deleteImage: id => {
 		const target = get().images.find(it => it.id === id)
@@ -150,9 +132,12 @@ export const useWriteStore = create<WriteStore>((set, get) => ({
 
 	// Load blog for editing
 	loadBlogForEdit: async (slug: string) => {
+		get().reset()
+		const { session } = get()
 		try {
 			set({ loading: true })
 			const blog = await loadBlog(slug)
+			if (get().session !== session) return
 
 			// Parse images from markdown
 			const images: ImageItem[] = []
@@ -186,7 +171,7 @@ export const useWriteStore = create<WriteStore>((set, get) => ({
 					title: blog.config.title || '',
 					md: blog.markdown,
 					tags: blog.config.tags || [],
-					date: blog.config.date ? formatDateTimeLocal(new Date(blog.config.date)) : formatDateTimeLocal(),
+					date: blog.config.date || '',
 					summary: blog.config.summary || '',
 					hidden: blog.config.hidden || false,
 					category: blog.config.category || '',
@@ -199,15 +184,16 @@ export const useWriteStore = create<WriteStore>((set, get) => ({
 
 			toast.success('博客加载成功')
 		} catch (err) {
+			if (get().session !== session) return
 			console.error('Failed to load blog:', err)
 			toast.error(err instanceof Error ? err.message : '加载博客失败')
 			set({ loading: false })
-			throw err
 		}
 	},
 
 	// Reset to create mode
 	reset: () => {
+		usePreviewStore.getState().closePreview()
 		// Revoke object URLs
 		const { images, cover } = get()
 		for (const img of images) {
@@ -222,9 +208,11 @@ export const useWriteStore = create<WriteStore>((set, get) => ({
 		set({
 			mode: 'create',
 			originalSlug: null,
-			form: { ...initialForm, date: formatDateTimeLocal() },
+			session: get().session + 1,
+			form: { ...initialForm },
 			images: [],
-			cover: null
+			cover: null,
+			loading: false
 		})
 	}
 }))

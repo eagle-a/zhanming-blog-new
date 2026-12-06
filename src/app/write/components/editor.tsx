@@ -6,7 +6,7 @@ import { useRef } from 'react'
 const defaultText = 'text'
 
 export function WriteEditor() {
-	const { form, updateForm, images, addFiles } = useWriteStore()
+	const { form, updateForm, images, addFiles, mode, loading } = useWriteStore()
 	const textareaRef = useRef<HTMLTextAreaElement>(null)
 
 	const insertText = (text: string) => {
@@ -174,6 +174,7 @@ export function WriteEditor() {
 					placeholder='slug（xx-xx）'
 					className='bg-card w-[200px] rounded-lg border px-3 py-2 text-sm'
 					value={form.slug}
+					readOnly={mode === 'edit' || loading}
 					onChange={e => updateForm({ slug: e.target.value })}
 				/>
 			</div>

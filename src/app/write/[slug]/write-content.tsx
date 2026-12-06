@@ -13,18 +13,27 @@ export default function WriteContent() {
 	const params = useParams() as { slug?: string }
 	const slug = params?.slug || ''
 
-	const { form, cover } = useWriteStore()
+	const { form, cover, originalSlug, loadBlogForEdit } = useWriteStore()
 	const { isPreview, closePreview } = usePreviewStore()
 	const { loading } = useLoadBlog(slug)
 
 	const coverPreviewUrl = cover ? (cover.type === 'url' ? cover.url : cover.previewUrl) : null
 
-	if (loading) {
-		return <div className='text-secondary flex h-screen items-center justify-center text-sm'>加载中...</div>
-	}
-
 	if (!slug) {
 		return <div className='flex h-screen items-center justify-center text-sm text-red-500'>无效的博客 ID</div>
+	}
+
+	if (originalSlug !== slug) {
+		return (
+			<div className='text-secondary flex h-screen items-center justify-center gap-3 text-sm'>
+				<span>{loading ? '正在载入文章…' : '文章尚未载入'}</span>
+				{!loading && (
+					<button type='button' className='rounded-lg border px-3 py-2' onClick={() => void loadBlogForEdit(slug)}>
+						重新载入
+					</button>
+				)}
+			</div>
+		)
 	}
 
 	return isPreview ? (

@@ -4,6 +4,7 @@ import { TagInput } from '../ui/tag-input'
 import { useCategories } from '@/hooks/use-categories'
 import { useConfigStore } from '@/app/(home)/stores/config-store'
 import { Select } from '@/components/select'
+import { fromLocalDateTimeInput, parsePublicationDate, publicationSchedule, toLocalDateTimeInput } from '@/lib/publication-schedule'
 
 type MetaSectionProps = {
 	delay?: number
@@ -17,6 +18,9 @@ export function MetaSection({ delay = 0 }: MetaSectionProps) {
 	const enableCategories = siteContent.enableCategories ?? false
 
 	const categoryOptions = [{ value: '', label: '未分类' }, ...categories.map(cat => ({ value: cat, label: cat }))]
+	const validDate = parsePublicationDate(form.date)
+	const dateInput = validDate ? toLocalDateTimeInput(validDate) : form.date
+	const scheduled = validDate && publicationSchedule(validDate).scheduled
 
 	return (
 		<motion.div initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay }} className='card relative'>
@@ -35,15 +39,28 @@ export function MetaSection({ delay = 0 }: MetaSectionProps) {
 				{enableCategories && (
 					<Select className='w-full text-sm' value={form.category || ''} onChange={value => updateForm({ category: value })} options={categoryOptions} />
 				)}
+				<label htmlFor='publish-time' className='text-secondary text-xs'>
+					发布时间（本地时间）
+				</label>
 				<input
+					id='publish-time'
 					type='datetime-local'
-					placeholder='日期'
 					className='bg-card w-full rounded-lg border px-3 py-2 text-sm'
-					value={form.date}
+					value={dateInput}
+					aria-describedby='publish-time-status'
+					aria-invalid={Boolean(form.date && !validDate)}
 					onChange={e => {
-						updateForm({ date: e.target.value })
+						const value = e.target.value
+						updateForm({ date: fromLocalDateTimeInput(value) ?? value })
 					}}
 				/>
+				<p id='publish-time-status' className='text-secondary text-xs'>
+					{!form.date
+						? '留空时使用保存时刻。'
+						: !validDate
+							? '这个时间在本地时区无效，请重新选择。'
+							: `${Intl.DateTimeFormat().resolvedOptions().timeZone}${scheduled && !form.hidden ? ' · 到指定时间后公开' : ''}`}
+				</p>
 
 				<div className='flex items-center gap-2'>
 					<input

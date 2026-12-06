@@ -1,11 +1,16 @@
 import { z } from 'zod'
 import { validateSlug } from './config-validation.ts'
+import { parsePublicationDate } from './publication-schedule.ts'
 
 const validDate = z
 	.string()
 	.trim()
 	.min(1)
 	.refine(value => !Number.isNaN(new Date(value).getTime()), '日期无效')
+export const explicitPublicationDate = z
+	.string()
+	.trim()
+	.refine(value => value.includes('T') && /(?:Z|[+-]\d{2}:\d{2})$/.test(value) && parsePublicationDate(value) !== null, '发布时间必须是带时区的有效日期')
 const optionalUrl = z
 	.string()
 	.trim()
@@ -37,6 +42,8 @@ export const postInputSchema = z
 		expectedVersion: z.number().int().positive().optional()
 	})
 	.strict()
+
+export const adminPostInputSchema = postInputSchema.extend({ publishedAt: explicitPublicationDate })
 
 export const batchPostEditSchema = z
 	.object({
